@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::errors::{AppError, Result, EXIT_MOUNT, EXIT_SOURCE};
 use crate::filesystem::PassthroughFilesystem;
@@ -19,8 +19,6 @@ pub struct MountContext {
 }
 
 pub fn mount(ctx: MountContext) -> Result<()> {
-    setup_signal_handler();
-
     let source = std::fs::canonicalize(&ctx.source).map_err(|error| {
         AppError::io(
             EXIT_SOURCE,
@@ -65,6 +63,8 @@ pub fn mount(ctx: MountContext) -> Result<()> {
         )));
     }
 
+    setup_signal_handler(&mountpoint);
+
     let filesystem = PassthroughFilesystem::new(
         &source,
         ctx.filter,
@@ -94,30 +94,34 @@ pub fn mount(ctx: MountContext) -> Result<()> {
         read_only = ctx.read_only,
         "mounting Scrim filesystem"
     );
-    fuser::mount(filesystem, &mountpoint, &config).map_err(|error| {
-        let _ = unmount(&mountpoint);
-        AppError::io(EXIT_MOUNT, "mount failed", error)
-    })?;
-    tracing::info!("filesystem mounted");
-
-    wait_for_shutdown_signal();
-
+    let mount_result = fuser::mount(filesystem, &mountpoint, &config);
     let _ = unmount(&mountpoint);
-    Ok(())
+
+    if SHUTDOWN.load(Ordering::SeqCst) {
+        tracing::info!("shutdown requested; filesystem unmounted");
+        return Ok(());
+    }
+
+    mount_result.map_err(|error| AppError::io(EXIT_MOUNT, "mount failed", error))
 }
 
-fn setup_signal_handler() {
+// Global shutdown flag set by signal handler.
+static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+fn setup_signal_handler(mountpoint: &Path) {
+    let mountpoint = mountpoint.to_path_buf();
     thread::spawn(move || {
         let mut signals =
             Signals::new([SIGTERM, SIGINT]).expect("failed to install signal handlers");
         for _ in signals.forever() {
             tracing::info!(signal = "received", "shutdown signal received");
+            SHUTDOWN.store(true, Ordering::SeqCst);
+            // Unmount to break the blocking fuser::mount() call.
+            if let Ok(c_path) = std::ffi::CString::new(mountpoint.as_os_str().as_encoded_bytes()) {
+                let _ = unsafe { libc::umount2(c_path.as_ptr(), libc::MNT_DETACH) };
+            }
         }
     });
-}
-
-fn wait_for_shutdown_signal() {
-    thread::sleep(Duration::from_secs(30));
 }
 
 pub fn unmount(mountpoint: &Path) -> Result<()> {
