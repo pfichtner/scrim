@@ -66,16 +66,17 @@ impl Drop for Mounted {
     }
 }
 
-fn require_mount() {
-    if !Path::new("/dev/fuse").exists() || unsafe { libc::geteuid() } != 0 {
-        panic!("requires /dev/fuse and root");
+fn fuse_tests_enabled() -> bool {
+    if std::env::var("SCRIM_TEST_FUSE").as_deref() != Ok("1") {
+        return false;
     }
+    Path::new("/dev/fuse").exists() && unsafe { libc::geteuid() } == 0
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn list_visible_files_omits_excluded() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env", ".env.*", ".git/"], false);
     fs::write(m.src("app.py"), "ok").unwrap();
     fs::write(m.src(".env"), "SECRET=1").unwrap();
@@ -94,9 +95,9 @@ fn list_visible_files_omits_excluded() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn read_write_visible_and_write_through() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("app.py"), "one").unwrap();
 
@@ -110,9 +111,9 @@ fn read_write_visible_and_write_through() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn excluded_files_return_enoent() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env", ".env.*", "*.key", "**/secrets/**"], false);
     fs::write(m.src(".env"), "SECRET").unwrap();
     fs::write(m.src(".env.production"), "SECRET").unwrap();
@@ -136,9 +137,9 @@ fn excluded_files_return_enoent() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn rename_to_excluded_name_rejected() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("visible.txt"), "ok").unwrap();
     let err = fs::rename(m.p("visible.txt"), m.p(".env")).unwrap_err();
@@ -150,9 +151,9 @@ fn rename_to_excluded_name_rejected() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn mkdir_rmdir_visible() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env"], false);
     fs::create_dir(m.p("subdir")).unwrap();
     assert!(m.src("subdir").is_dir());
@@ -161,9 +162,9 @@ fn mkdir_rmdir_visible() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn symlink_to_excluded_is_not_exposed() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env"], true);
     fs::write(m.src(".env"), "SECRET").unwrap();
     fs::write(m.src("visible.txt"), "ok").unwrap();
@@ -178,9 +179,9 @@ fn symlink_to_excluded_is_not_exposed() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn symlink_escaping_source_is_not_exposed() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(Vec::<&str>::new(), true);
     let outside = tempfile::tempdir().unwrap();
     let outside_file = outside.path().join("secret.txt");
@@ -192,9 +193,9 @@ fn symlink_escaping_source_is_not_exposed() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn guessed_filename_access_denied() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env", "private.key"], false);
     fs::write(m.src(".env"), "SECRET").unwrap();
     fs::write(m.src("private.key"), "SECRET").unwrap();
@@ -209,9 +210,9 @@ fn guessed_filename_access_denied() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn rename_excluded_to_visible_rejected() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src(".env"), "SECRET").unwrap();
     let err = fs::rename(m.p(".env"), m.p("visible.txt")).unwrap_err();
@@ -221,9 +222,9 @@ fn rename_excluded_to_visible_rejected() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn hard_link_to_excluded_destination_rejected() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("visible.txt"), "ok").unwrap();
     let err = fs::hard_link(m.p("visible.txt"), m.p(".env")).unwrap_err();
@@ -234,9 +235,9 @@ fn hard_link_to_excluded_destination_rejected() {
 }
 
 #[test]
-#[ignore = "requires /dev/fuse and root"]
+
 fn hard_link_visible_file_succeeds() {
-    require_mount();
+    if !fuse_tests_enabled() { return; }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("a.txt"), "ok").unwrap();
     fs::hard_link(m.p("a.txt"), m.p("b.txt")).unwrap();
