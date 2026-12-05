@@ -1,5 +1,21 @@
 # Scrim Implementation State
 
+## Update (Sat Dec 05 2026) — CI fix + M5 closeout
+
+All remaining PRD gap-analysis steps landed and are committed:
+
+- **Graceful shutdown (G6):** `src/mount.rs` — signal handler sets a global `AtomicBool` and calls `libc::umount2(MNT_DETACH)` to break the blocking `fuser::mount()`; mount returns `Ok(())` on clean shutdown.
+- **Rename subtree protection (G3):** `src/filesystem.rs` — `rename` walks the source dir and rejects (EACCES) moves that would un-hide excluded descendants matched by location-specific patterns (e.g. `config/secrets/**`).
+- **Hard-link policy (G2):** `src/filesystem.rs` — documented as path-based (not inode-based); new links to/from excluded paths rejected; pre-existing host links treated as visible if their path is visible.
+- **FUSE tests runnable (G1):** `tests/filesystem.rs` — `#[ignore]` replaced with a runtime `SCRIM_TEST_FUSE=1` + root + `/dev/fuse` guard; run with `SCRIM_TEST_FUSE=1 cargo test --test filesystem`.
+- **Performance benchmark (PRD §7.2):** `scripts/benchmark.sh` — sequential read/write through FUSE vs raw source (root, native Linux).
+- **M5 artifacts (G9):** `LICENSE` (MIT), `examples/development/README.md`, `.git/` added to `examples/basic/project/`; `src/cli.rs` logs `loaded_patterns = N` via `Filter::len()`.
+- **CI formatting fix:** `cargo fmt --check` was failing on `tests/filesystem.rs` — the single-line `if !fuse_tests_enabled() { return; }` guards and the blank line between `#[test]` and `fn` had to be reformatted to rustfmt-canonical form.
+
+Note: no Rust toolchain is available in this sandbox, so `cargo build`/`clippy`/`test` and the Docker e2e were not run locally; CI performs the verification.
+
+---
+
 ## Current Status (Wed Nov 11 2026)
 
 - **Phase 0 (Feasibility):** ✅ COMPLETE — FUSE → host → application mount propagation verified on native Linux Docker Engine with `scripts/phase0-feasibility.sh`. The containerized architecture is viable; no host-side supervisor fallback is needed.
