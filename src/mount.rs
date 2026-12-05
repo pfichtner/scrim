@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::thread;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 use crate::errors::{AppError, Result, EXIT_MOUNT, EXIT_SOURCE};
 use crate::filesystem::PassthroughFilesystem;
