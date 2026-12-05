@@ -70,7 +70,7 @@ pub fn mount(source: PathBuf, mountpoint: PathBuf, config_path: PathBuf) -> Resu
         );
     }
     let filter = build_filter(&config)?;
-    tracing::info!(loaded_patterns = filter.globset.len(), "loaded exclusion patterns");
+    tracing::info!(loaded_patterns = filter.len(), "loaded exclusion patterns");
 
     crate::mount::mount(crate::mount::MountContext {
         source,

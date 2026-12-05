@@ -7,6 +7,11 @@ pub struct Filter {
 }
 
 impl Filter {
+    /// Number of compiled glob patterns (after directory/bare-name expansion).
+    pub fn len(&self) -> usize {
+        self.globset.len()
+    }
+
     pub fn new(patterns: Vec<String>, case_sensitive: bool) -> anyhow::Result<Self> {
         let mut expanded = Vec::new();
 
