@@ -476,6 +476,29 @@ impl Filesystem for PassthroughFilesystem {
                 return;
             }
         };
+        // Prevent moving a directory such that an excluded descendant (matched by a
+        // location-specific pattern like "config/secrets/**") would become visible at
+        // the new destination. Walk the source subtree and reject the rename if any
+        // entry that is excluded in the source would end up unhidden at the destination.
+        if let Ok(source_dir) = self.path_for(parent) {
+            let mut found_excluded_at_dest = false;
+            for entry in std::fs::read_dir(&source_dir).flatten() {
+                let entry_path = entry.path();
+                let entry_name = entry.file_name().unwrap();
+                let new_entry_path = match self.child_path(newparent, &entry_name) {
+                    Ok(dest) => dest,
+                    Err(_) => continue,
+                };
+                if self.is_excluded(&entry_path) && self.is_visible(&new_entry_path) {
+                    found_excluded_at_dest = true;
+                    break;
+                }
+            }
+            if found_excluded_at_dest {
+                reply.error(Errno::EACCES);
+                return;
+            }
+        }
         if !self.is_visible(&destination) {
             reply.error(Errno::EACCES);
             return;
