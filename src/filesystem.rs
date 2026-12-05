@@ -480,18 +480,20 @@ impl Filesystem for PassthroughFilesystem {
         // location-specific pattern like "config/secrets/**") would become visible at
         // the new destination. Walk the source subtree and reject the rename if any
         // entry that is excluded in the source would end up unhidden at the destination.
-        if let Ok(source_dir) = self.path_for(parent) {
+        if let Some(source_dir) = self.path_for(parent) {
             let mut found_excluded_at_dest = false;
-            for entry in std::fs::read_dir(&source_dir).flatten() {
-                let entry_path = entry.path();
-                let entry_name = entry.file_name().unwrap();
-                let new_entry_path = match self.child_path(newparent, &entry_name) {
-                    Ok(dest) => dest,
-                    Err(_) => continue,
-                };
-                if self.is_excluded(&entry_path) && self.is_visible(&new_entry_path) {
-                    found_excluded_at_dest = true;
-                    break;
+            if let Ok(dir) = std::fs::read_dir(&source_dir) {
+                for entry in dir.flatten() {
+                    let entry_path = entry.path();
+                    let entry_name = entry.file_name();
+                    let new_entry_path = match self.child_path(newparent, &entry_name) {
+                        Ok(dest) => dest,
+                        Err(_) => continue,
+                    };
+                    if self.filter.is_excluded(&entry_path) && self.is_visible(&new_entry_path) {
+                        found_excluded_at_dest = true;
+                        break;
+                    }
                 }
             }
             if found_excluded_at_dest {

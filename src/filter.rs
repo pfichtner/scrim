@@ -12,6 +12,11 @@ impl Filter {
         self.globset.len()
     }
 
+    /// Whether no patterns are compiled in.
+    pub fn is_empty(&self) -> bool {
+        self.globset.is_empty()
+    }
+
     pub fn new(patterns: Vec<String>, case_sensitive: bool) -> anyhow::Result<Self> {
         let mut expanded = Vec::new();
 
