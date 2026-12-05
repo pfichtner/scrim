@@ -74,7 +74,6 @@ fn fuse_tests_enabled() -> bool {
 }
 
 #[test]
-
 fn list_visible_files_omits_excluded() {
     if !fuse_tests_enabled() {
         return;
@@ -97,7 +96,6 @@ fn list_visible_files_omits_excluded() {
 }
 
 #[test]
-
 fn read_write_visible_and_write_through() {
     if !fuse_tests_enabled() {
         return;
@@ -115,7 +113,6 @@ fn read_write_visible_and_write_through() {
 }
 
 #[test]
-
 fn excluded_files_return_enoent() {
     if !fuse_tests_enabled() {
         return;
@@ -143,7 +140,6 @@ fn excluded_files_return_enoent() {
 }
 
 #[test]
-
 fn rename_to_excluded_name_rejected() {
     if !fuse_tests_enabled() {
         return;
@@ -159,7 +155,6 @@ fn rename_to_excluded_name_rejected() {
 }
 
 #[test]
-
 fn mkdir_rmdir_visible() {
     if !fuse_tests_enabled() {
         return;
@@ -172,7 +167,6 @@ fn mkdir_rmdir_visible() {
 }
 
 #[test]
-
 fn symlink_to_excluded_is_not_exposed() {
     if !fuse_tests_enabled() {
         return;
@@ -191,7 +185,6 @@ fn symlink_to_excluded_is_not_exposed() {
 }
 
 #[test]
-
 fn symlink_escaping_source_is_not_exposed() {
     if !fuse_tests_enabled() {
         return;
@@ -207,7 +200,6 @@ fn symlink_escaping_source_is_not_exposed() {
 }
 
 #[test]
-
 fn guessed_filename_access_denied() {
     if !fuse_tests_enabled() {
         return;
@@ -226,7 +218,6 @@ fn guessed_filename_access_denied() {
 }
 
 #[test]
-
 fn rename_excluded_to_visible_rejected() {
     if !fuse_tests_enabled() {
         return;
@@ -240,7 +231,6 @@ fn rename_excluded_to_visible_rejected() {
 }
 
 #[test]
-
 fn hard_link_to_excluded_destination_rejected() {
     if !fuse_tests_enabled() {
         return;
@@ -255,7 +245,6 @@ fn hard_link_to_excluded_destination_rejected() {
 }
 
 #[test]
-
 fn hard_link_visible_file_succeeds() {
     if !fuse_tests_enabled() {
         return;
