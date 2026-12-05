@@ -76,7 +76,9 @@ fn fuse_tests_enabled() -> bool {
 #[test]
 
 fn list_visible_files_omits_excluded() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env", ".env.*", ".git/"], false);
     fs::write(m.src("app.py"), "ok").unwrap();
     fs::write(m.src(".env"), "SECRET=1").unwrap();
@@ -97,7 +99,9 @@ fn list_visible_files_omits_excluded() {
 #[test]
 
 fn read_write_visible_and_write_through() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("app.py"), "one").unwrap();
 
@@ -113,7 +117,9 @@ fn read_write_visible_and_write_through() {
 #[test]
 
 fn excluded_files_return_enoent() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env", ".env.*", "*.key", "**/secrets/**"], false);
     fs::write(m.src(".env"), "SECRET").unwrap();
     fs::write(m.src(".env.production"), "SECRET").unwrap();
@@ -139,7 +145,9 @@ fn excluded_files_return_enoent() {
 #[test]
 
 fn rename_to_excluded_name_rejected() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("visible.txt"), "ok").unwrap();
     let err = fs::rename(m.p("visible.txt"), m.p(".env")).unwrap_err();
@@ -153,7 +161,9 @@ fn rename_to_excluded_name_rejected() {
 #[test]
 
 fn mkdir_rmdir_visible() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env"], false);
     fs::create_dir(m.p("subdir")).unwrap();
     assert!(m.src("subdir").is_dir());
@@ -164,7 +174,9 @@ fn mkdir_rmdir_visible() {
 #[test]
 
 fn symlink_to_excluded_is_not_exposed() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env"], true);
     fs::write(m.src(".env"), "SECRET").unwrap();
     fs::write(m.src("visible.txt"), "ok").unwrap();
@@ -181,7 +193,9 @@ fn symlink_to_excluded_is_not_exposed() {
 #[test]
 
 fn symlink_escaping_source_is_not_exposed() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(Vec::<&str>::new(), true);
     let outside = tempfile::tempdir().unwrap();
     let outside_file = outside.path().join("secret.txt");
@@ -195,7 +209,9 @@ fn symlink_escaping_source_is_not_exposed() {
 #[test]
 
 fn guessed_filename_access_denied() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env", "private.key"], false);
     fs::write(m.src(".env"), "SECRET").unwrap();
     fs::write(m.src("private.key"), "SECRET").unwrap();
@@ -212,7 +228,9 @@ fn guessed_filename_access_denied() {
 #[test]
 
 fn rename_excluded_to_visible_rejected() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src(".env"), "SECRET").unwrap();
     let err = fs::rename(m.p(".env"), m.p("visible.txt")).unwrap_err();
@@ -224,7 +242,9 @@ fn rename_excluded_to_visible_rejected() {
 #[test]
 
 fn hard_link_to_excluded_destination_rejected() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("visible.txt"), "ok").unwrap();
     let err = fs::hard_link(m.p("visible.txt"), m.p(".env")).unwrap_err();
@@ -237,7 +257,9 @@ fn hard_link_to_excluded_destination_rejected() {
 #[test]
 
 fn hard_link_visible_file_succeeds() {
-    if !fuse_tests_enabled() { return; }
+    if !fuse_tests_enabled() {
+        return;
+    }
     let m = Mounted::new(vec![".env"], false);
     fs::write(m.src("a.txt"), "ok").unwrap();
     fs::hard_link(m.p("a.txt"), m.p("b.txt")).unwrap();
