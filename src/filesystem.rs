@@ -528,6 +528,11 @@ impl Filesystem for PassthroughFilesystem {
             reply.error(Errno::ENOENT);
             return;
         };
+        // Hard-link policy: the source path must be visible in the filtered view.
+        // A pre-existing hard link to an excluded file (created on the host) is
+        // treated as a normal visible path if its path is not excluded; the filter
+        // operates on paths, not inodes. Creating a new hard link from an excluded
+        // source through the mount is rejected here.
         if !self.is_visible(&source) {
             reply.error(Errno::ENOENT);
             return;
@@ -539,6 +544,7 @@ impl Filesystem for PassthroughFilesystem {
                 return;
             }
         };
+        // The destination path must also be visible (not excluded).
         if !self.is_visible(&destination) {
             reply.error(Errno::EACCES);
             return;
