@@ -60,6 +60,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: scrim-snapshot-${{ github.sha }}
+          # A rerun reuses the run's artifact name; overwrite it instead of failing.
+          overwrite: true
           path: |
             dist/*.tar.gz
             dist/checksums.txt
