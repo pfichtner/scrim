@@ -36,14 +36,14 @@ jobs:
       - name: Install cargo-zigbuild
         run: cargo install --locked cargo-zigbuild --version 0.25.0
 
+      # Intentionally credential-free: goreleaser spawns cargo, and build
+      # scripts must not inherit a repository token. Snapshot mode needs none.
       - name: Build snapshot archives
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: v2.20.6
           args: release --snapshot --clean
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify artifacts
         run: |
