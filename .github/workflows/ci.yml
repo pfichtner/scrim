@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # No credentials on disk for PR-controlled build/test code to read.
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -36,6 +39,31 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+  # Privileged FUSE test, isolated from the job above: `sudo cargo test`
+  # compiles and runs PR-controlled Rust (build scripts, test harness, the
+  # scrim binary) as euid 0, so it must never run for untrusted changes.
+  # Trusted changes only — push, or a PR whose head is in this repository
+  # (fork PRs are skipped) — on a fresh disposable runner with no secrets,
+  # a read-only token, and no persisted checkout credentials.
+  fuse-e2e:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # Compile unprivileged first, and skip the cargo cache so no cached
+      # build-script/test artifacts are executed as root.
+      - name: Build
+        run: cargo build --locked --all-targets
 
       - name: Test (built-binary e2e, FUSE)
         # sudo env ... preserves the runner's rustup toolchain (sudo resets
