@@ -181,18 +181,44 @@ impl BinaryMount {
         }
     }
 
-    fn stop_via_sigterm(&mut self) {
-        let mut child = self.child.take().unwrap();
-        assert_eq!(
-            unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) },
-            0
+    fn wait_for_signal_handler_ready(&mut self) {
+        let deadline = Instant::now() + TIMEOUT;
+        while Instant::now() < deadline {
+            if self.read_log().contains("signal handlers ready") {
+                return;
+            }
+            if let Some(status) = self.child.as_mut().unwrap().try_wait().unwrap() {
+                panic!(
+                    "scrim mount exited with {status} before signal handlers ready: {}",
+                    self.read_log()
+                );
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        panic!(
+            "signal handlers not ready within {TIMEOUT:?}: {}",
+            self.read_log()
         );
-        match Self::wait_child(&mut child, TIMEOUT) {
-            Some(status) => assert!(
-                status.success(),
-                "scrim mount exited with {status} on SIGTERM"
-            ),
+    }
+
+    fn stop_via_sigterm(&mut self) {
+        // Wait for handler registration before taking the child, so a panic
+        // here still reaches Drop cleanup with the child attached.
+        self.wait_for_signal_handler_ready();
+        let pid = self.child.as_ref().unwrap().id();
+        assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) }, 0);
+        match Self::wait_child(self.child.as_mut().unwrap(), TIMEOUT) {
+            Some(status) if status.success() => {
+                self.child.take();
+            }
+            Some(status) => {
+                panic!(
+                    "scrim mount exited with {status} on SIGTERM: {}",
+                    self.read_log()
+                );
+            }
             None => {
+                let child = self.child.as_mut().unwrap();
                 let _ = child.kill();
                 let _ = child.wait();
                 panic!("scrim mount ignored SIGTERM: {}", self.read_log());

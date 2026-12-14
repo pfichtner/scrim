@@ -110,9 +110,11 @@ static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
 fn setup_signal_handler(mountpoint: &Path) {
     let mountpoint = mountpoint.to_path_buf();
+    // Register synchronously, before the mount can become healthy, so a
+    // SIGTERM can never arrive with the default disposition.
+    let mut signals = Signals::new([SIGTERM, SIGINT]).expect("failed to install signal handlers");
+    tracing::info!("signal handlers ready");
     thread::spawn(move || {
-        let mut signals =
-            Signals::new([SIGTERM, SIGINT]).expect("failed to install signal handlers");
         for _ in signals.forever() {
             tracing::info!(signal = "received", "shutdown signal received");
             SHUTDOWN.store(true, Ordering::SeqCst);
