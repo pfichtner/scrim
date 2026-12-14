@@ -710,4 +710,4 @@ No license has been chosen yet.
 - FUSE integration/security tests require `/dev/fuse` and root on a native Linux host: `sudo SCRIM_TEST_FUSE=1 cargo test --test filesystem` (uses the in-repo `scrim` crate via a spawned FUSE mount).
 - Built-binary end-to-end: `sudo SCRIM_TEST_FUSE=1 cargo test --locked --test binary_e2e` (spawns the compiled `scrim` binary and drives `mount`/`validate`/`config show`/`healthcheck`/`unmount` and SIGTERM shutdown; the CLI checks also run unprivileged under plain `cargo test`).
 - Docker end-to-end: `sudo ./scripts/integration-test.sh` (rootful Docker, native Linux; covers AC-001..AC-014).
-- CI runs `cargo fmt --check`, `cargo build --locked --all-targets`, `cargo clippy --locked --all-targets`, `cargo test --locked`.
+- CI runs `cargo fmt --check`, `cargo build --locked --all-targets`, `cargo clippy --locked --all-targets`, `cargo test --locked`. The privileged (`sudo cargo test`, euid 0) FUSE e2e runs only for trusted changes — pushes and same-repository PRs, never fork PRs — in a separate credential-free job (see `.github/workflows/ci.yml`); run the local `sudo` commands above only on your own trusted checkout.
