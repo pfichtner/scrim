@@ -268,6 +268,21 @@ cargo clippy --locked --all-targets
 cargo test --locked
 ```
 
+### Prebuilt snapshot binaries
+
+A maintainer can build static Linux binaries for `x86_64`, `aarch64`,
+`armv7`, and `armv6` by running the **Build artifacts** workflow manually
+(Actions tab → *Build artifacts* → *Run workflow*). The run's
+`scrim-snapshot-<commit>` artifact contains one `tar.gz` per architecture
+plus `checksums.txt`; pick yours with `uname -m` (`x86_64` → `linux_amd64`,
+`aarch64` → `linux_arm64`, `armv7l` → `linux_armv7`, `armv6l` →
+`linux_armv6`). These are musl-static (no libc dependency), but the
+runtime prerequisites still apply: Linux kernel FUSE, `fusermount3`, and
+root or `CAP_SYS_ADMIN`. Workflow artifacts expire after GitHub's
+retention period (90 days by default) and are not a public release; the
+Docker image and building from source remain the supported distribution
+routes.
+
 ## Verify mount propagation (Phase 0)
 
 The feasibility script proves the mount-propagation architecture end to

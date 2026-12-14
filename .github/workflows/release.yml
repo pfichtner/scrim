@@ -1,0 +1,64 @@
+name: Build artifacts
+
+# Snapshot builds only: `goreleaser release --snapshot` produces the
+# archives/checksums in dist/ and this workflow uploads them as a workflow
+# artifact. No GitHub Release is created (`release.disable: true` in
+# .goreleaser.yaml); drop `--snapshot` here and that setting to publish one.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # goreleaser reads git state for the snapshot version.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # Pinned to the versions this config was verified with.
+      - name: Install Zig
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" \
+            https://ziglang.org/download/0.15.1/zig-x86_64-linux-0.15.1.tar.xz
+          tar -xf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.1" >> "$GITHUB_PATH"
+
+      - name: Install cargo-zigbuild
+        run: cargo install --locked cargo-zigbuild --version 0.25.0
+
+      - name: Build snapshot archives
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: v2.20.6
+          args: release --snapshot --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify artifacts
+        run: |
+          test "$(ls dist/*.tar.gz | wc -l)" -eq 4
+          (cd dist && sha256sum -c checksums.txt)
+          mkdir -p "$RUNNER_TEMP/scrim-smoke"
+          tar -xzf dist/*linux_amd64.tar.gz -C "$RUNNER_TEMP/scrim-smoke"
+          "$RUNNER_TEMP/scrim-smoke/scrim" --help > /dev/null
+          "$RUNNER_TEMP/scrim-smoke/scrim" validate --config config/config.example.yaml
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: scrim-snapshot-${{ github.sha }}
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          if-no-files-found: error
