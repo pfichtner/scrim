@@ -9,7 +9,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # contents: write lets GoReleaser create a GitHub Release when a
+  # maintainer switches this workflow from snapshot to publishing mode.
+  contents: write
 
 jobs:
   build:
