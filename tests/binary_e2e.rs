@@ -6,7 +6,9 @@
 //!
 //! The non-mount checks run anywhere. The mount checks need the same gate as
 //! `tests/filesystem.rs` (`SCRIM_TEST_FUSE=1`, `/dev/fuse`, root — the
-//! root-owned FUSE mount is only readable by its owner) and otherwise skip:
+//! root-owned FUSE mount is only readable by its owner) and otherwise skip,
+//! except that `SCRIM_TEST_FUSE=1` without `/dev/fuse`/root fails instead of
+//! skipping:
 //!   sudo SCRIM_TEST_FUSE=1 cargo test --locked --test binary_e2e
 
 use std::fs;
@@ -31,7 +33,16 @@ fn fuse_tests_enabled() -> bool {
     if std::env::var("SCRIM_TEST_FUSE").as_deref() != Ok("1") {
         return false;
     }
-    Path::new("/dev/fuse").exists() && unsafe { libc::geteuid() } == 0
+    // Explicitly requested (e.g. CI): missing prerequisites must fail, not
+    // silently skip and let the step pass without running any mount test.
+    let has_fuse = Path::new("/dev/fuse").exists();
+    let is_root = unsafe { libc::geteuid() } == 0;
+    assert!(
+        has_fuse && is_root,
+        "SCRIM_TEST_FUSE=1 requires /dev/fuse and root (euid 0); \
+         got /dev/fuse present: {has_fuse}, euid 0: {is_root}"
+    );
+    true
 }
 
 fn write_config(path: &Path, source: &Path, mountpoint: &Path) {
