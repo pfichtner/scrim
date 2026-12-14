@@ -36,3 +36,8 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+      - name: Test (built-binary e2e, FUSE)
+        # sudo env ... preserves the runner's rustup toolchain (sudo resets
+        # PATH/HOME); the mount tests also gate on /dev/fuse and euid 0.
+        run: sudo env PATH="$PATH" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" SCRIM_TEST_FUSE=1 cargo test --locked --test binary_e2e
