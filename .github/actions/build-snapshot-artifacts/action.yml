@@ -1,0 +1,58 @@
+name: Build snapshot artifacts
+description: >-
+  Build the GoReleaser snapshot archives (cargo-zigbuild cross builds for all
+  targets in .goreleaser.yaml), verify them, and upload them as a workflow
+  artifact. The caller must already have checked out the repo (with
+  fetch-depth: 0, so GoReleaser can read git state) and installed Rust.
+
+inputs:
+  artifact-name:
+    description: Name of the workflow artifact to upload.
+    required: false
+    default: scrim-snapshot
+
+runs:
+  using: composite
+  steps:
+    # Pinned to the versions this config was verified with.
+    - name: Install Zig
+      shell: bash
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" \
+          https://ziglang.org/download/0.15.1/zig-x86_64-linux-0.15.1.tar.xz
+        tar -xf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.1" >> "$GITHUB_PATH"
+
+    - name: Install cargo-zigbuild
+      shell: bash
+      run: cargo install --locked cargo-zigbuild --version 0.25.0
+
+    # Intentionally credential-free: goreleaser spawns cargo, and build
+    # scripts must not inherit a repository token. Snapshot mode needs none.
+    - name: Build snapshot archives
+      uses: goreleaser/goreleaser-action@v7
+      with:
+        distribution: goreleaser
+        version: v2.20.6
+        args: release --snapshot --clean
+
+    - name: Verify artifacts
+      shell: bash
+      run: |
+        test "$(ls dist/*.tar.gz | wc -l)" -eq 4
+        (cd dist && sha256sum -c checksums.txt)
+        mkdir -p "$RUNNER_TEMP/scrim-smoke"
+        tar -xzf dist/*linux_amd64.tar.gz -C "$RUNNER_TEMP/scrim-smoke"
+        "$RUNNER_TEMP/scrim-smoke/scrim" --help > /dev/null
+        "$RUNNER_TEMP/scrim-smoke/scrim" validate --config config/config.example.yaml
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        # A rerun reuses the run's artifact name; overwrite it instead of failing.
+        overwrite: true
+        path: |
+          dist/*.tar.gz
+          dist/checksums.txt
+        if-no-files-found: error
