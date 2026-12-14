@@ -1,0 +1,31 @@
+version: 2
+
+project_name: scrim
+
+# rustup, zig and cargo-zigbuild are installed by CI (see release.yml);
+# goreleaser itself only runs `rustup target add` for each target below.
+
+builds:
+  - id: scrim
+    builder: rust
+    binary: scrim
+    flags:
+      - --release
+      - --locked
+    targets:
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
+      - armv7-unknown-linux-musleabihf
+      - arm-unknown-linux-musleabihf
+
+archives:
+  - formats:
+      - tar.gz
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  disable: true
