@@ -70,7 +70,16 @@ fn fuse_tests_enabled() -> bool {
     if std::env::var("SCRIM_TEST_FUSE").as_deref() != Ok("1") {
         return false;
     }
-    Path::new("/dev/fuse").exists() && unsafe { libc::geteuid() } == 0
+    // Explicitly requested: missing prerequisites must fail, not silently
+    // skip and pass without running any mount test.
+    let has_fuse = Path::new("/dev/fuse").exists();
+    let is_root = unsafe { libc::geteuid() } == 0;
+    assert!(
+        has_fuse && is_root,
+        "SCRIM_TEST_FUSE=1 requires /dev/fuse and root (euid 0); \
+         got /dev/fuse present: {has_fuse}, euid 0: {is_root}"
+    );
+    true
 }
 
 #[test]
