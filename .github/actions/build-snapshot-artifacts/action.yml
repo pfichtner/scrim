@@ -7,7 +7,10 @@ description: >-
 
 inputs:
   artifact-name:
-    description: Name of the workflow artifact to upload.
+    description: >-
+      Base name for the uploaded artifacts. Each archive is uploaded as its
+      own artifact named "<artifact-name>-linux_<arch>", plus
+      "<artifact-name>-checksums" for checksums.txt.
     required: false
     default: scrim-snapshot
 
@@ -46,13 +49,46 @@ runs:
         "$RUNNER_TEMP/scrim-smoke/scrim" --help > /dev/null
         "$RUNNER_TEMP/scrim-smoke/scrim" validate --config config/config.example.yaml
 
-    - name: Upload artifacts
+    # One upload step per file: a single step bundles all its files into one
+    # artifact (zip), so separate steps are what make each archive — and
+    # checksums.txt — its own artifact. overwrite: a rerun reuses the same
+    # artifact names; replace instead of failing.
+    - name: Upload amd64 artifact
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ inputs.artifact-name }}
-        # A rerun reuses the run's artifact name; overwrite it instead of failing.
+        name: ${{ inputs.artifact-name }}-linux_amd64
         overwrite: true
-        path: |
-          dist/*.tar.gz
-          dist/checksums.txt
+        path: dist/*linux_amd64.tar.gz
+        if-no-files-found: error
+
+    - name: Upload arm64 artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}-linux_arm64
+        overwrite: true
+        path: dist/*linux_arm64.tar.gz
+        if-no-files-found: error
+
+    - name: Upload armv6 artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}-linux_armv6
+        overwrite: true
+        path: dist/*linux_armv6.tar.gz
+        if-no-files-found: error
+
+    - name: Upload armv7 artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}-linux_armv7
+        overwrite: true
+        path: dist/*linux_armv7.tar.gz
+        if-no-files-found: error
+
+    - name: Upload checksums artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}-checksums
+        overwrite: true
+        path: dist/checksums.txt
         if-no-files-found: error
