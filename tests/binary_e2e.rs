@@ -9,7 +9,7 @@
 //! root-owned FUSE mount is only readable by its owner) and otherwise skip,
 //! except that `SCRIM_TEST_FUSE=1` without `/dev/fuse`/root fails instead of
 //! skipping:
-//!   sudo SCRIM_TEST_FUSE=1 cargo test --locked --test binary_e2e
+//!   sudo env PATH="$HOME/.cargo/bin:$PATH" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" SCRIM_TEST_FUSE=1 cargo test --locked --test binary_e2e
 
 use std::fs;
 use std::io;
