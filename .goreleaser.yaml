@@ -8,6 +8,10 @@ project_name: scrim
 builds:
   - id: scrim
     builder: rust
+    # Explicit `cargo zigbuild`: the musl cross targets need zig's linker,
+    # a plain `cargo build` has none and fails to link. Do not rely on defaults.
+    tool: cargo
+    command: zigbuild
     binary: scrim
     flags:
       - --release
