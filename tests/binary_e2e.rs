@@ -217,6 +217,13 @@ impl BinaryMount {
         assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) }, 0);
         match Self::wait_child(self.child.as_mut().unwrap(), TIMEOUT) {
             Some(status) if status.success() => {
+                // Clean exit alone does not prove the mount was detached;
+                // assert before take() so Drop can unmount a stale mount.
+                assert_eq!(
+                    self.healthcheck().status.code(),
+                    Some(i32::from(EXIT_UNHEALTHY)),
+                    "healthcheck after SIGTERM: mount still attached after clean exit"
+                );
                 self.child.take();
             }
             Some(status) => {
