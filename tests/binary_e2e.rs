@@ -46,10 +46,18 @@ fn fuse_tests_enabled() -> bool {
 }
 
 fn write_config(path: &Path, source: &Path, mountpoint: &Path) {
+    // Quote via serde_yaml: a tempdir path containing e.g. ": " would
+    // otherwise make the unquoted scalar invalid YAML.
+    let yaml_scalar = |p: &Path| {
+        serde_yaml::to_string(&p.display().to_string())
+            .unwrap()
+            .trim_end_matches('\n')
+            .to_string()
+    };
     let lines: Vec<String> = vec![
         "filesystem:".to_string(),
-        format!("  source: {}", source.display()),
-        format!("  mountpoint: {}", mountpoint.display()),
+        format!("  source: {}", yaml_scalar(source)),
+        format!("  mountpoint: {}", yaml_scalar(mountpoint)),
         "  read_only: false".to_string(),
         "  allow_symlinks: false".to_string(),
         "  preserve_permissions: true".to_string(),
@@ -243,6 +251,18 @@ impl Drop for BinaryMount {
             }
         }
     }
+}
+
+#[test]
+fn write_config_quotes_yaml_significant_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.yaml");
+    let source = Path::new("/tmp/with: colon space/#hash/'quote");
+    let mountpoint = Path::new("/tmp/with \"dq\" and [brackets]: tail");
+    write_config(&config, source, mountpoint);
+    let loaded = scrim::config::Config::load(&config).unwrap();
+    assert_eq!(loaded.filesystem.source.as_path(), source);
+    assert_eq!(loaded.filesystem.mountpoint.as_path(), mountpoint);
 }
 
 #[test]
