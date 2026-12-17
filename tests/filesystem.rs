@@ -17,9 +17,28 @@ struct Mounted {
 
 impl Mounted {
     fn new(patterns: Vec<&str>, allow_symlinks: bool) -> Self {
+        let filter = Filter::new(patterns.into_iter().map(str::to_string).collect(), true).unwrap();
+        Self::with_filter(filter, allow_symlinks)
+    }
+
+    fn new_read_only(
+        patterns: Vec<&str>,
+        read_only_patterns: Vec<&str>,
+        allow_symlinks: bool,
+    ) -> Self {
+        let filter = Filter::new(patterns.into_iter().map(str::to_string).collect(), true)
+            .unwrap()
+            .with_read_only(
+                read_only_patterns.into_iter().map(str::to_string).collect(),
+                true,
+            )
+            .unwrap();
+        Self::with_filter(filter, allow_symlinks)
+    }
+
+    fn with_filter(filter: Filter, allow_symlinks: bool) -> Self {
         let source = tempfile::tempdir().unwrap();
         let mountpoint = tempfile::tempdir().unwrap();
-        let filter = Filter::new(patterns.into_iter().map(str::to_string).collect(), true).unwrap();
         let ctx = MountContext {
             source: source.path().to_path_buf(),
             mountpoint: mountpoint.path().to_path_buf(),
@@ -263,4 +282,51 @@ fn hard_link_visible_file_succeeds() {
     fs::hard_link(m.p("a.txt"), m.p("b.txt")).unwrap();
     assert_eq!(fs::read_to_string(m.src("b.txt")).unwrap(), "ok");
     assert_eq!(fs::read_to_string(m.p("b.txt")).unwrap(), "ok");
+}
+
+#[test]
+fn read_only_pattern_allows_read_blocks_write() {
+    if !fuse_tests_enabled() {
+        return;
+    }
+    let m = Mounted::new_read_only(
+        Vec::<&str>::new(),
+        vec!["frozen.txt", "**/frozen/**"],
+        false,
+    );
+    fs::write(m.src("frozen.txt"), "original").unwrap();
+    fs::write(m.src("mutable.txt"), "one").unwrap();
+    fs::create_dir_all(m.src("frozen")).unwrap();
+    fs::write(m.src("frozen/data.bin"), "secret").unwrap();
+
+    // A read-only path stays visible and readable through the mount.
+    assert_eq!(fs::read_to_string(m.p("frozen.txt")).unwrap(), "original");
+    assert_eq!(
+        fs::read_to_string(m.p("frozen/data.bin")).unwrap(),
+        "secret"
+    );
+
+    // Content writes are rejected with EROFS and the source is untouched.
+    let err = fs::write(m.p("frozen.txt"), "tampered").unwrap_err();
+    assert_eq!(
+        err.raw_os_error(),
+        Some(libc::EROFS),
+        "write to read-only path should be EROFS"
+    );
+    assert_eq!(fs::read_to_string(m.src("frozen.txt")).unwrap(), "original");
+
+    // Creating or deleting inside a read-only tree is also rejected.
+    assert!(fs::create_dir(m.p("frozen/newdir")).is_err());
+    assert!(fs::write(m.p("frozen/new.bin"), "x").is_err());
+    let err = fs::remove_file(m.p("frozen/data.bin")).unwrap_err();
+    assert_eq!(
+        err.raw_os_error(),
+        Some(libc::EROFS),
+        "unlink in read-only dir"
+    );
+    assert!(m.src("frozen/data.bin").exists());
+
+    // A path that is not read-only stays writable.
+    fs::write(m.p("mutable.txt"), "two").unwrap();
+    assert_eq!(fs::read_to_string(m.src("mutable.txt")).unwrap(), "two");
 }

@@ -16,5 +16,12 @@ filter:
   case_sensitive: true
   hide_excluded_files: true
 
+# Paths that stay visible and readable but reject any write (EROFS).
+readonly:
+  patterns:
+    - "Cargo.lock"
+    - "**/generated/**"
+  case_sensitive: true
+
 logging:
   level: info

@@ -24,6 +24,17 @@ pub struct FilterConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ReadOnlyConfig {
+    /// Paths that stay visible/readable but reject any write. Uses the same
+    /// pattern semantics as `filter.patterns` (bare names match at any depth,
+    /// trailing `/` marks a directory, `**` crosses separators).
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    #[serde(default = "default_true")]
+    pub case_sensitive: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct LoggingConfig {
     #[serde(default = "default_log_level")]
     pub level: String,
@@ -33,6 +44,8 @@ pub struct LoggingConfig {
 pub struct Config {
     pub filesystem: FilesystemConfig,
     pub filter: FilterConfig,
+    #[serde(default)]
+    pub readonly: ReadOnlyConfig,
     #[serde(default)]
     pub logging: LoggingConfig,
 }

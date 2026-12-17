@@ -70,7 +70,11 @@ pub fn mount(source: PathBuf, mountpoint: PathBuf, config_path: PathBuf) -> Resu
         );
     }
     let filter = build_filter(&config)?;
-    tracing::info!(loaded_patterns = filter.len(), "loaded exclusion patterns");
+    tracing::info!(
+        loaded_patterns = filter.len(),
+        loaded_read_only = filter.read_only_len(),
+        "loaded exclusion patterns",
+    );
 
     crate::mount::mount(crate::mount::MountContext {
         source,
@@ -139,7 +143,12 @@ fn load_config(path: &std::path::Path) -> Result<Config> {
 
 fn build_filter(config: &Config) -> Result<Filter> {
     Filter::new(config.filter.patterns.clone(), config.filter.case_sensitive)
-        .map_err(|error| AppError::config(format!("invalid filter pattern: {error}")))
+        .map_err(|error| AppError::config(format!("invalid filter pattern: {error}")))?
+        .with_read_only(
+            config.readonly.patterns.clone(),
+            config.readonly.case_sensitive,
+        )
+        .map_err(|error| AppError::config(format!("invalid read-only pattern: {error}")))
 }
 
 #[cfg(test)]

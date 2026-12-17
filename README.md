@@ -362,6 +362,13 @@ filter:
   case_sensitive: true
   hide_excluded_files: true
 
+# Visible but unwritable paths. Writes are rejected with EROFS.
+readonly:
+  patterns:
+    - "Cargo.lock"
+    - "**/generated/**"
+  case_sensitive: true
+
 logging:
   level: info
 ```
@@ -378,6 +385,8 @@ Defaults for omitted fields:
   `preserve_permissions`   `true`
   `case_sensitive`         `true`
   `hide_excluded_files`    `true`
+  `readonly.patterns`      (none)
+  `readonly.case_sensitive` `true`
   `logging.level`          `info`
 
 ### Pattern semantics
@@ -416,6 +425,31 @@ through the filtered mount is immediately visible in the original
 directory; no synchronization process is involved.
 
 When `read_only: true`, writes are rejected with `EROFS`.
+
+### Read-only by pattern
+
+Beyond the global `read_only` flag, `readonly.patterns` marks individual
+paths as read-only: the paths stay **visible and readable** (unlike
+`filter.patterns`, which hide them), but any write is rejected with
+`EROFS`. A matched path cannot be created, modified (including
+`truncate`/`chmod`/`chown`), deleted, renamed, or linked, and a matched
+directory cannot have files added to or removed from it. Patterns use the
+same semantics as `filter.patterns` (bare names match at any depth,
+trailing `/` marks a directory, `**` crosses separators), and
+`readonly.case_sensitive` (default `true`) controls case handling.
+
+``` yaml
+readonly:
+  patterns:
+    - "Cargo.lock"
+    - "**/generated/**"
+```
+
+This is useful for paths an application or agent should be able to read
+but never change — a lockfile, generated code, or a reference config.
+The restriction is enforced in the FUSE layer, not at the kernel mount,
+so it covers every write operation but is not a host-level guarantee (see
+[Security model](#security-model)).
 
 ## Example: expose a project to a coding agent
 
