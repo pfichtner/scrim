@@ -330,3 +330,20 @@ fn read_only_pattern_allows_read_blocks_write() {
     fs::write(m.p("mutable.txt"), "two").unwrap();
     assert_eq!(fs::read_to_string(m.src("mutable.txt")).unwrap(), "two");
 }
+
+#[test]
+fn rename_out_of_read_only_tree_rejected() {
+    if !fuse_tests_enabled() {
+        return;
+    }
+    let m = Mounted::new_read_only(Vec::<&str>::new(), vec!["frozen/**"], false);
+    fs::create_dir_all(m.src("frozen")).unwrap();
+    fs::write(m.src("frozen/data.bin"), "secret").unwrap();
+
+    // Moving the protected tree out of the protected area would make its
+    // descendants writable, so the rename is rejected and the source is intact.
+    let err = fs::rename(m.p("frozen"), m.p("live")).unwrap_err();
+    assert_eq!(err.raw_os_error(), Some(libc::EROFS));
+    assert!(m.src("frozen/data.bin").exists());
+    assert!(!m.src("live").exists());
+}
