@@ -5,7 +5,7 @@ use std::thread;
 use crate::errors::{AppError, Result, EXIT_MOUNT, EXIT_SOURCE};
 use crate::filesystem::PassthroughFilesystem;
 use crate::filter::Filter;
-use fuser::{Config, MountOption};
+use fuser::{Config, MountOption, Session, SessionUnmounter};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
@@ -63,8 +63,6 @@ pub fn mount(ctx: MountContext) -> Result<()> {
         )));
     }
 
-    setup_signal_handler(&mountpoint);
-
     let filesystem = PassthroughFilesystem::new(
         &source,
         ctx.filter,
@@ -94,7 +92,15 @@ pub fn mount(ctx: MountContext) -> Result<()> {
         read_only = ctx.read_only,
         "mounting Scrim filesystem"
     );
-    let mount_result = fuser::mount(filesystem, &mountpoint, &config);
+    let mut session = Session::new(filesystem, &mountpoint, &config)
+        .map_err(|error| AppError::io(EXIT_MOUNT, "failed to mount filesystem", error))?;
+    // A plain umount2() detaches the VFS but never wakes fuser's session loop,
+    // so Ctrl+C would spin forever. unmount_callable() is the thread-safe handle
+    // that makes the blocked run() return.
+    let unmounter = session.unmount_callable();
+    setup_signal_handler(unmounter);
+
+    let mount_result = session.run();
     let _ = unmount(&mountpoint);
 
     if SHUTDOWN.load(Ordering::SeqCst) {
@@ -108,8 +114,7 @@ pub fn mount(ctx: MountContext) -> Result<()> {
 // Global shutdown flag set by signal handler.
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
-fn setup_signal_handler(mountpoint: &Path) {
-    let mountpoint = mountpoint.to_path_buf();
+fn setup_signal_handler(mut unmounter: SessionUnmounter) {
     // Register synchronously, before the mount can become healthy, so a
     // SIGTERM can never arrive with the default disposition.
     let mut signals = Signals::new([SIGTERM, SIGINT]).expect("failed to install signal handlers");
@@ -118,10 +123,9 @@ fn setup_signal_handler(mountpoint: &Path) {
         for _ in signals.forever() {
             tracing::info!(signal = "received", "shutdown signal received");
             SHUTDOWN.store(true, Ordering::SeqCst);
-            // Unmount to break the blocking fuser::mount() call.
-            if let Ok(c_path) = std::ffi::CString::new(mountpoint.as_os_str().as_encoded_bytes()) {
-                let _ = unsafe { libc::umount2(c_path.as_ptr(), libc::MNT_DETACH) };
-            }
+            // unmount_callable() wakes fuser's session loop so the blocked run()
+            // returns; a raw umount2() would detach the VFS but leave it spinning.
+            let _ = unmounter.unmount();
         }
     });
 }
