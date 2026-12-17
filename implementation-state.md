@@ -1,5 +1,19 @@
 # Scrim Implementation State
 
+## Update (Thu Dec 17 2026) — Read-only by pattern
+
+New `readonly.patterns` config section: paths stay visible and readable but
+reject any write with `EROFS`. Implemented as a second `GlobSet` in
+`src/filter.rs` (`Filter::with_read_only` + `is_read_only`/`is_parent_read_only`),
+gated in every write op in `src/filesystem.rs` (`open`/`create`/`write`/
+`setattr`/`mkdir`/`unlink`/`rmdir`/`rename`/`link`/`symlink`). `write`/`fsync`
+need no per-path check: no writable fd is ever opened for a protected path.
+Unit tests in `src/filter.rs`; guarded FUSE test in `tests/filesystem.rs`
+(`read_only_pattern_allows_read_blocks_write`). `mount.rs` unchanged — the
+mount stays `RW` and per-path enforcement is in-FUSE.
+
+---
+
 ## Update (Sat Dec 05 2026) — CI fix + M5 closeout
 
 All remaining PRD gap-analysis steps landed and are committed:

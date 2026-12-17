@@ -144,6 +144,15 @@ impl PassthroughFilesystem {
         self.is_visible(path) && self.symlink_visible(path, metadata)
     }
 
+    /// Whether `path` (or any ancestor) is protected by a read-only pattern.
+    ///
+    /// Content writes are gated at `open`/`create` (and the structural ops below),
+    /// so `write`/`fsync` need no per-path check: no writable fd is ever opened
+    /// for a protected path.
+    fn is_read_only_path(&self, path: &Path) -> bool {
+        self.filter.is_parent_read_only(self.relative(path))
+    }
+
     fn child_path(&self, parent: INodeNo, name: &OsStr) -> Result<PathBuf, Errno> {
         let parent_path = self.path_for(parent).ok_or(Errno::ENOENT)?;
         singleton_name(name)?;
@@ -297,7 +306,7 @@ impl Filesystem for PassthroughFilesystem {
             || size.is_some()
             || atime.is_some()
             || mtime.is_some();
-        if self.read_only && changing {
+        if changing && (self.read_only || self.is_read_only_path(&path)) {
             reply.error(Errno::EROFS);
             return;
         }
@@ -388,6 +397,10 @@ impl Filesystem for PassthroughFilesystem {
             reply.error(Errno::EACCES);
             return;
         }
+        if self.is_read_only_path(&path) {
+            reply.error(Errno::EROFS);
+            return;
+        }
         let Ok(c_path) = c_string(&path) else {
             reply.error(Errno::EINVAL);
             return;
@@ -418,6 +431,10 @@ impl Filesystem for PassthroughFilesystem {
                 return;
             }
         };
+        if self.is_read_only_path(&path) {
+            reply.error(Errno::EROFS);
+            return;
+        }
         match std::fs::remove_file(&path) {
             Ok(()) => {
                 self.remove_path(&path);
@@ -439,6 +456,10 @@ impl Filesystem for PassthroughFilesystem {
                 return;
             }
         };
+        if self.is_read_only_path(&path) {
+            reply.error(Errno::EROFS);
+            return;
+        }
         match std::fs::remove_dir(&path) {
             Ok(()) => {
                 self.remove_path(&path);
@@ -476,6 +497,12 @@ impl Filesystem for PassthroughFilesystem {
                 return;
             }
         };
+        // Read-only protection: don't move a matched path out of place, nor into a
+        // matched location.
+        if self.is_read_only_path(&source) || self.is_read_only_path(&destination) {
+            reply.error(Errno::EROFS);
+            return;
+        }
         // Prevent moving a directory such that an excluded descendant (matched by a
         // location-specific pattern like "config/secrets/**") would become visible at
         // the new destination. Walk the source subtree and reject the rename if any
@@ -546,6 +573,11 @@ impl Filesystem for PassthroughFilesystem {
                 return;
             }
         };
+        // Don't create a link into a read-only location or to a read-only source.
+        if self.is_read_only_path(&source) || self.is_read_only_path(&destination) {
+            reply.error(Errno::EROFS);
+            return;
+        }
         // The destination path must also be visible (not excluded).
         if !self.is_visible(&destination) {
             reply.error(Errno::EACCES);
@@ -598,6 +630,10 @@ impl Filesystem for PassthroughFilesystem {
             reply.error(Errno::EACCES);
             return;
         }
+        if self.is_read_only_path(&path) {
+            reply.error(Errno::EROFS);
+            return;
+        }
         let (Ok(c_path), Ok(c_target)) = (c_string(&path), c_string(target)) else {
             reply.error(Errno::EINVAL);
             return;
@@ -638,6 +674,15 @@ impl Filesystem for PassthroughFilesystem {
                 reply.error(Errno::from(error));
                 return;
             }
+        }
+
+        // A protected path may still be opened read-only; reject write intent
+        // (including O_TRUNC, which truncates on open).
+        let write_intent =
+            (flags.0 & libc::O_ACCMODE) != libc::O_RDONLY || (flags.0 & libc::O_TRUNC) != 0;
+        if write_intent && self.is_read_only_path(&path) {
+            reply.error(Errno::EROFS);
+            return;
         }
 
         let Ok(c_path) = c_string(&path) else {
@@ -895,6 +940,10 @@ impl Filesystem for PassthroughFilesystem {
         };
         if !self.is_visible(&path) {
             reply.error(Errno::EACCES);
+            return;
+        }
+        if self.is_read_only_path(&path) {
+            reply.error(Errno::EROFS);
             return;
         }
         let Ok(c_path) = c_string(&path) else {
