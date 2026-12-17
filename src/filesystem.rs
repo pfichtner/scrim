@@ -153,6 +153,42 @@ impl PassthroughFilesystem {
         self.filter.is_parent_read_only(self.relative(path))
     }
 
+    /// Whether renaming `source` to `destination` would flip whether any entry in
+    /// the source subtree is protected by a read-only pattern. A location-specific
+    /// pattern can move a protected entry out of the protected area (making its
+    /// descendants writable) or a writable entry into one (so a handle opened
+    /// before the move can still write after it). Reject the rename if any
+    /// descendant's status would change in either direction.
+    fn read_only_status_changes(&self, source: &Path, destination: &Path) -> bool {
+        // No read-only patterns compiled means no status can change; skip the walk.
+        if self.filter.read_only_len() == 0 {
+            return false;
+        }
+        let entries = match std::fs::read_dir(source) {
+            Ok(entries) => entries,
+            Err(_) => return false,
+        };
+        for entry in entries.flatten() {
+            let entry_path = entry.path();
+            let rest = match entry_path.strip_prefix(source) {
+                Ok(rest) => rest,
+                Err(_) => continue,
+            };
+            let new_path = destination.join(rest);
+            let before = self.is_read_only_path(&entry_path);
+            let after = self.is_read_only_path(&new_path);
+            if before != after {
+                return true;
+            }
+            if entry.file_type().is_ok_and(|t| t.is_dir())
+                && self.read_only_status_changes(&entry_path, &new_path)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     fn child_path(&self, parent: INodeNo, name: &OsStr) -> Result<PathBuf, Errno> {
         let parent_path = self.path_for(parent).ok_or(Errno::ENOENT)?;
         singleton_name(name)?;
@@ -500,6 +536,13 @@ impl Filesystem for PassthroughFilesystem {
         // Read-only protection: don't move a matched path out of place, nor into a
         // matched location.
         if self.is_read_only_path(&source) || self.is_read_only_path(&destination) {
+            reply.error(Errno::EROFS);
+            return;
+        }
+        // A location-specific pattern can make a descendant's protection flip across
+        // the move (protected -> writable, or writable -> protected through an
+        // already-open handle); reject such renames.
+        if self.read_only_status_changes(&source, &destination) {
             reply.error(Errno::EROFS);
             return;
         }
@@ -1099,5 +1142,37 @@ mod tests {
         let second = fs.inode_for(&fs.root.join("app.py"));
         assert_eq!(first, second);
         assert_ne!(first, INodeNo::ROOT);
+    }
+
+    #[test]
+    fn rename_across_read_only_boundary_is_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        let filter = Filter::new(Vec::new(), true)
+            .unwrap()
+            .with_read_only(vec!["frozen/**".to_string()], true)
+            .unwrap();
+        let fs = PassthroughFilesystem::new(dir.path(), filter, false, false, true).unwrap();
+
+        let frozen = fs.root.join("frozen");
+        std::fs::create_dir_all(frozen.join("deep")).unwrap();
+        std::fs::write(frozen.join("deep/data.bin"), "x").unwrap();
+        // Moving a protected tree out of the area flips its descendants to
+        // writable (finding: moved files become writable): must be rejected.
+        assert!(fs.read_only_status_changes(&frozen, &fs.root.join("live")));
+        // Moving a writable tree into a protected area flips it to protected
+        // (the open-handle case): must be rejected too.
+        let live = fs.root.join("live");
+        std::fs::create_dir_all(live.join("deep")).unwrap();
+        std::fs::write(live.join("deep/data.bin"), "x").unwrap();
+        assert!(fs.read_only_status_changes(&live, &frozen));
+        // Moving within the protected area keeps the status: allowed.
+        assert!(!fs.read_only_status_changes(&frozen, &frozen));
+    }
+
+    #[test]
+    fn rename_without_read_only_patterns_never_changes_status() {
+        let (_dir, fs) = filesystem(Vec::new());
+        std::fs::create_dir_all(fs.root.join("a/b")).unwrap();
+        assert!(!fs.read_only_status_changes(&fs.root.join("a"), &fs.root.join("b")));
     }
 }
