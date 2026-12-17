@@ -431,7 +431,9 @@ When `read_only: true`, writes are rejected with `EROFS`.
 Beyond the global `read_only` flag, `readonly.patterns` marks individual
 paths as read-only: the paths stay **visible and readable** (unlike
 `filter.patterns`, which hide them), but any write is rejected with
-`EROFS`. A matched path cannot be created, modified (including
+`EROFS` (or `EACCES` when the preserved mode is not writable, since the
+mount keeps `DefaultPermissions`; both outcomes block the write). A matched
+path cannot be created, modified (including
 `truncate`/`chmod`/`chown`), deleted, renamed, or linked, and a matched
 directory cannot have files added to or removed from it. Patterns use the
 same semantics as `filter.patterns` (bare names match at any depth,

@@ -740,6 +740,10 @@ impl Filesystem for PassthroughFilesystem {
 
         // A protected path may still be opened read-only; reject write intent
         // (including O_TRUNC, which truncates on open).
+        //
+        // EROFS is the promise, but it is best-effort: the mount keeps
+        // `DefaultPermissions`, so when the preserved mode is non-writable the
+        // kernel rejects the write with EACCES before this handler runs.
         let write_intent =
             (flags.0 & libc::O_ACCMODE) != libc::O_RDONLY || (flags.0 & libc::O_TRUNC) != 0;
         if write_intent && self.is_read_only_effective(&path) {
