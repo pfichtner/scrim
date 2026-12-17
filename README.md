@@ -451,6 +451,11 @@ The restriction is enforced in the FUSE layer, not at the kernel mount,
 so it covers every write operation but is not a host-level guarantee (see
 [Security model](#security-model)).
 
+> **API note:** the public `Config` struct gained a `readonly` field, so Rust
+> struct-literal construction of `Config` must now include it. Existing YAML
+> configs are unaffected — the section is optional (`#[serde(default)]`) — and
+> the recommended construction path is `Config::load`.
+
 ## Example: expose a project to a coding agent
 
 This example illustrates how an application can be given the filtered
