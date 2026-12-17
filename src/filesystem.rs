@@ -1215,7 +1215,10 @@ mod tests {
         let link = fs.root.join("link");
         std::os::unix::fs::symlink(&protected, &link).unwrap();
 
-        assert!(!fs.is_read_only_path(&link), "link name itself is not protected");
+        assert!(
+            !fs.is_read_only_path(&link),
+            "link name itself is not protected"
+        );
         assert!(
             fs.is_read_only_effective(&link),
             "write through the link hits the protected target"

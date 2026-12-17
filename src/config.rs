@@ -93,9 +93,10 @@ mod tests {
     fn omitted_readonly_section_keeps_case_sensitive_default() {
         // An omitted `readonly:` section must resolve to the documented default
         // (case_sensitive = true), not the derived bool default of false.
-        let config: Config =
-            serde_yaml::from_str("filesystem:\n  source: /s\n  mountpoint: /m\nfilter:\n  patterns: []\n")
-                .unwrap();
+        let config: Config = serde_yaml::from_str(
+            "filesystem:\n  source: /s\n  mountpoint: /m\nfilter:\n  patterns: []\n",
+        )
+        .unwrap();
         assert!(config.readonly.case_sensitive);
         assert!(config.readonly.patterns.is_empty());
     }

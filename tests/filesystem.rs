@@ -364,5 +364,8 @@ fn write_through_symlink_to_protected_target_rejected() {
     // ...but writing through it is rejected and the target is untouched.
     let err = fs::write(m.p("link"), "tampered").unwrap_err();
     assert_eq!(err.raw_os_error(), Some(libc::EROFS));
-    assert_eq!(fs::read_to_string(m.src("frozen/data.bin")).unwrap(), "secret");
+    assert_eq!(
+        fs::read_to_string(m.src("frozen/data.bin")).unwrap(),
+        "secret"
+    );
 }
