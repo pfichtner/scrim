@@ -189,6 +189,25 @@ impl PassthroughFilesystem {
         false
     }
 
+    /// Whether `path` (or, if it is a symlink, the target it resolves to) is
+    /// protected by a read-only pattern. `open`/`setattr` act on the linked
+    /// target, so a write through an unprotected link to a protected file must
+    /// still be rejected.
+    // shortcut: host-created hard-link aliases to a protected file are not
+    // checked here — enumerating every path to an inode needs a full FS scan.
+    // New links through the mount are still blocked by `link`'s read-only guard.
+    fn is_read_only_effective(&self, path: &Path) -> bool {
+        if self.is_read_only_path(path) {
+            return true;
+        }
+        match std::fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                std::fs::canonicalize(path).is_ok_and(|target| self.is_read_only_path(&target))
+            }
+            _ => false,
+        }
+    }
+
     fn child_path(&self, parent: INodeNo, name: &OsStr) -> Result<PathBuf, Errno> {
         let parent_path = self.path_for(parent).ok_or(Errno::ENOENT)?;
         singleton_name(name)?;
@@ -342,7 +361,7 @@ impl Filesystem for PassthroughFilesystem {
             || size.is_some()
             || atime.is_some()
             || mtime.is_some();
-        if changing && (self.read_only || self.is_read_only_path(&path)) {
+        if changing && (self.read_only || self.is_read_only_effective(&path)) {
             reply.error(Errno::EROFS);
             return;
         }
@@ -723,7 +742,7 @@ impl Filesystem for PassthroughFilesystem {
         // (including O_TRUNC, which truncates on open).
         let write_intent =
             (flags.0 & libc::O_ACCMODE) != libc::O_RDONLY || (flags.0 & libc::O_TRUNC) != 0;
-        if write_intent && self.is_read_only_path(&path) {
+        if write_intent && self.is_read_only_effective(&path) {
             reply.error(Errno::EROFS);
             return;
         }
@@ -1174,5 +1193,28 @@ mod tests {
         let (_dir, fs) = filesystem(Vec::new());
         std::fs::create_dir_all(fs.root.join("a/b")).unwrap();
         assert!(!fs.read_only_status_changes(&fs.root.join("a"), &fs.root.join("b")));
+    }
+
+    #[test]
+    fn write_through_symlink_to_protected_target_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let filter = Filter::new(Vec::new(), true)
+            .unwrap()
+            .with_read_only(vec!["frozen/**".to_string()], true)
+            .unwrap();
+        let fs = PassthroughFilesystem::new(dir.path(), filter, false, false, true).unwrap();
+
+        let protected = fs.root.join("frozen/data.bin");
+        std::fs::create_dir_all(protected.parent().unwrap()).unwrap();
+        std::fs::write(&protected, "secret").unwrap();
+        // An unprotected link name pointing at a protected target.
+        let link = fs.root.join("link");
+        std::os::unix::fs::symlink(&protected, &link).unwrap();
+
+        assert!(!fs.is_read_only_path(&link), "link name itself is not protected");
+        assert!(
+            fs.is_read_only_effective(&link),
+            "write through the link hits the protected target"
+        );
     }
 }

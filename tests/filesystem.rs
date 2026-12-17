@@ -347,3 +347,22 @@ fn rename_out_of_read_only_tree_rejected() {
     assert!(m.src("frozen/data.bin").exists());
     assert!(!m.src("live").exists());
 }
+
+#[test]
+fn write_through_symlink_to_protected_target_rejected() {
+    if !fuse_tests_enabled() {
+        return;
+    }
+    let m = Mounted::new_read_only(Vec::<&str>::new(), vec!["frozen/**"], true);
+    fs::create_dir_all(m.src("frozen")).unwrap();
+    fs::write(m.src("frozen/data.bin"), "secret").unwrap();
+    // An unprotected link name pointing at a protected target.
+    symlink("frozen/data.bin", m.src("link")).unwrap();
+
+    // Reading through the link works...
+    assert_eq!(fs::read_to_string(m.p("link")).unwrap(), "secret");
+    // ...but writing through it is rejected and the target is untouched.
+    let err = fs::write(m.p("link"), "tampered").unwrap_err();
+    assert_eq!(err.raw_os_error(), Some(libc::EROFS));
+    assert_eq!(fs::read_to_string(m.src("frozen/data.bin")).unwrap(), "secret");
+}
