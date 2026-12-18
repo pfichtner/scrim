@@ -674,6 +674,10 @@ Scrim does not protect against:
     accessible services.
 -   Network-based exfiltration or other channels outside the filtered
     filesystem.
+-   Host-created hard-link aliases to a read-only-protected file: the
+    read-only check is path-based, so an alias created on the host at an
+    unprotected path can still write the protected inode. Links created
+    through the mount are blocked.
 
 Application containers must never receive a bind mount of the original
 source directory. They must not need `SYS_ADMIN`, `/dev/fuse`, or

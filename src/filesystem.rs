@@ -164,11 +164,17 @@ impl PassthroughFilesystem {
         if self.filter.read_only_len() == 0 {
             return false;
         }
+        // If the subtree cannot be fully enumerated we cannot prove no status
+        // flips, so treat that as a change and reject the rename.
         let entries = match std::fs::read_dir(source) {
             Ok(entries) => entries,
-            Err(_) => return false,
+            Err(_) => return true,
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => return true,
+            };
             let entry_path = entry.path();
             let rest = match entry_path.strip_prefix(source) {
                 Ok(rest) => rest,
@@ -193,19 +199,19 @@ impl PassthroughFilesystem {
     /// protected by a read-only pattern. `open`/`setattr` act on the linked
     /// target, so a write through an unprotected link to a protected file must
     /// still be rejected.
-    // shortcut: host-created hard-link aliases to a protected file are not
-    // checked here — enumerating every path to an inode needs a full FS scan.
-    // New links through the mount are still blocked by `link`'s read-only guard.
     fn is_read_only_effective(&self, path: &Path) -> bool {
         if self.is_read_only_path(path) {
             return true;
         }
-        match std::fs::symlink_metadata(path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                std::fs::canonicalize(path).is_ok_and(|target| self.is_read_only_path(&target))
-            }
-            _ => false,
-        }
+        // Resolve every symlink component (final or intermediate) so a write
+        // through a link into a protected location is caught, not just when the
+        // final component is itself a symlink.
+        //
+        // shortcut: host-created hard-link aliases to a protected file are not
+        // checked here — enumerating every path to an inode needs a full FS
+        // scan. New links through the mount are still blocked by `link`'s
+        // read-only guard.
+        std::fs::canonicalize(path).is_ok_and(|target| self.is_read_only_path(&target))
     }
 
     fn child_path(&self, parent: INodeNo, name: &OsStr) -> Result<PathBuf, Errno> {
@@ -361,12 +367,20 @@ impl Filesystem for PassthroughFilesystem {
             || size.is_some()
             || atime.is_some()
             || mtime.is_some();
-        if changing && (self.read_only || self.is_read_only_effective(&path)) {
+        // Resolve symlinks once so the check and the syscall act on the same
+        // target, and a symlink swapped between them cannot redirect a metadata
+        // change to a protected file.
+        let set_path = if changing {
+            std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
+        } else {
+            path.clone()
+        };
+        if changing && (self.read_only || self.is_read_only_effective(&set_path)) {
             reply.error(Errno::EROFS);
             return;
         }
 
-        let Ok(c_path) = c_string(&path) else {
+        let Ok(c_path) = c_string(&set_path) else {
             reply.error(Errno::EINVAL);
             return;
         };
@@ -561,6 +575,12 @@ impl Filesystem for PassthroughFilesystem {
         // A location-specific pattern can make a descendant's protection flip across
         // the move (protected -> writable, or writable -> protected through an
         // already-open handle); reject such renames.
+        //
+        // shortcut: the scan is not atomic against a concurrent create under
+        // `source`, and it walks the whole subtree even when no pattern could
+        // match a given subtree (a rename of a large tree is O(tree)). Both
+        // need a global write-mutation lock + per-subtree prefix pruning to
+        // close; deferred until that lock exists.
         if self.read_only_status_changes(&source, &destination) {
             reply.error(Errno::EROFS);
             return;
@@ -746,12 +766,26 @@ impl Filesystem for PassthroughFilesystem {
         // kernel rejects the write with EACCES before this handler runs.
         let write_intent =
             (flags.0 & libc::O_ACCMODE) != libc::O_RDONLY || (flags.0 & libc::O_TRUNC) != 0;
-        if write_intent && self.is_read_only_effective(&path) {
+
+        // For write intent, resolve symlinks once and act on the resolved target
+        // for both the check and the syscall, so a symlink swapped between them
+        // cannot redirect a write to a protected file. With O_NOFOLLOW the
+        // kernel refuses to follow, so no resolution is needed there.
+        //
+        // shortcut: a rename that moves the *resolved target* itself is not
+        // closed here; that would need a global write-mutation lock.
+        let follow = (flags.0 & libc::O_NOFOLLOW) == 0;
+        let open_path = if write_intent && follow {
+            std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
+        } else {
+            path.clone()
+        };
+        if write_intent && self.is_read_only_effective(&open_path) {
             reply.error(Errno::EROFS);
             return;
         }
 
-        let Ok(c_path) = c_string(&path) else {
+        let Ok(c_path) = c_string(&open_path) else {
             reply.error(Errno::EINVAL);
             return;
         };
@@ -1222,6 +1256,38 @@ mod tests {
         assert!(
             fs.is_read_only_effective(&link),
             "write through the link hits the protected target"
+        );
+    }
+
+    #[test]
+    fn write_through_symlinked_directory_to_protected_target_is_rejected() {
+        // Regression guard for the case where the *intermediate* component is the
+        // symlink (the final component is a plain file). The old final-component-
+        // only check missed this because `symlink_metadata` reports the resolved
+        // regular file, not the link.
+        let dir = tempfile::tempdir().unwrap();
+        let filter = Filter::new(Vec::new(), true)
+            .unwrap()
+            .with_read_only(vec!["frozen/**".to_string()], true)
+            .unwrap();
+        let fs = PassthroughFilesystem::new(dir.path(), filter, false, false, true).unwrap();
+
+        let protected = fs.root.join("frozen/data.bin");
+        std::fs::create_dir_all(protected.parent().unwrap()).unwrap();
+        std::fs::write(&protected, "secret").unwrap();
+        // A link name that is itself unprotected but points into the protected
+        // directory; the final component `data.bin` is not a symlink.
+        let link = fs.root.join("link");
+        std::os::unix::fs::symlink(&fs.root.join("frozen"), &link).unwrap();
+
+        let through_link = link.join("data.bin");
+        assert!(
+            !fs.is_read_only_path(&through_link),
+            "the symlinked path's spelling is not itself protected"
+        );
+        assert!(
+            fs.is_read_only_effective(&through_link),
+            "resolving the symlinked directory component reaches the protected target"
         );
     }
 }
